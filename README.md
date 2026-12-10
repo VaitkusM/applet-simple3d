@@ -20,7 +20,8 @@ same keys — built on [applet-framework](https://github.com/VaitkusM/applet-fra
   screen plane; curvature and the tessellation update while dragging.
 - Perspective and orthographic projection, views along the axes.
 - Appearance: control points as small spheres and control nets as thin
-  cylinders (or flat dots and lines), with adjustable sizes and colours.
+  cylinders (or flat dots and lines), with adjustable sizes and colours;
+  adjustable opacity of the surface and of the control structure.
 
 | Key | Action | Key | Action |
 |---|---|---|---|
