@@ -217,6 +217,10 @@ private:
     shadingSection();
     objectsSection();
     editingSection();
+    if (ImGui::CollapsingHeader("Appearance")) {
+      af::panels::appearance(style);
+      af::panels::color("Background", config.background);
+    }
     endSidebar();
   }
 

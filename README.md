@@ -19,6 +19,8 @@ same keys — built on [applet-framework](https://github.com/VaitkusM/applet-fra
 - Editing: move mesh vertices and control points along an axis or in the
   screen plane; curvature and the tessellation update while dragging.
 - Perspective and orthographic projection, views along the axes.
+- Appearance: control points as small spheres and control nets as thin
+  cylinders (or flat dots and lines), with adjustable sizes and colours.
 
 | Key | Action | Key | Action |
 |---|---|---|---|
