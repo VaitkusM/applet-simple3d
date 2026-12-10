@@ -56,59 +56,74 @@ public:
 private:
   // --- Models -------------------------------------------------------------------
 
-  // The file each scene object was created from, in the same order as
-  // scene.objects: kept so that Reload can restore the objects.
-  std::vector<af::File> sources_;
+  // The file each model was created from, so that Reload can restore it.
+  // Script commands may add and remove scene objects at any time, so the
+  // files are tied to the objects themselves, not to positions in the scene.
+  struct Source {
+    std::weak_ptr<af::Object> object;
+    af::File file;
+  };
+  std::vector<Source> sources_;
+
+  // Files named at start-up that have not arrived yet (they are fetched
+  // asynchronously in the browser).
+  std::size_t startupFiles_ = 0;
 
   // Create the scene object for a file.  Throws af::Error if it cannot be read.
   static std::shared_ptr<af::Object> makeObject(const af::File& file) {
     const std::string format = af::formatOf(file.name);
     if (format == "bzr")
       return std::make_shared<af::SurfaceObject>(file.name, af::readBZR(file.data));
-    if (!af::isMeshFormat(format))
-      throw af::Error("Unsupported file type: " + file.name);
+    if (!af::isMeshFormat(format)) throw af::Error("unsupported file type");
     auto mesh = std::make_shared<af::MeshObject>(file.name, af::readMesh(file.data, format));
     mesh->editableVertices = true;  // vertices can be dragged while the wireframe is shown
     return mesh;
   }
 
   // Add a model to the scene; with `replace`, remove everything else first.
+  // Throws af::Error, changing nothing, if the file cannot be read.
   void load(af::File file, bool replace) {
     std::shared_ptr<af::Object> object;
     try {
       object = makeObject(file);
     } catch (const std::exception& e) {
-      status("Could not open " + file.name + ": " + e.what());
-      return;
+      throw af::Error("Could not open " + file.name + ": " + e.what());
     }
-    if (replace) {
-      scene.clear();
-      sources_.clear();
-    }
+    if (replace) scene.clear();
     status("Loaded " + file.name);
-    scene.objects.push_back(std::move(object));
-    sources_.push_back(std::move(file));
+    scene.objects.push_back(object);
+    // Forget the files of objects that are gone, remember this one.
+    std::erase_if(sources_, [](const Source& s) { return s.object.expired(); });
+    sources_.push_back({object, std::move(file)});
     resetView();
   }
 
+  // load() for the interface: a failure is shown instead of thrown.
+  void open(af::File file, bool replace) {
+    try {
+      load(std::move(file), replace);
+    } catch (const af::Error& e) {
+      status(e.what());
+    }
+  }
+
   void loadSample(const char* name, bool replace) {
-    if (auto file = af::platform::readData(AF_DATA_DIR, name)) load(std::move(*file), replace);
+    if (auto file = af::platform::readData(AF_DATA_DIR, name)) open(std::move(*file), replace);
     else status(std::string("Missing sample ") + name);
   }
 
-  // Restore every object from its file, discarding edits.  The view is kept.
+  // Restore every model from its file, discarding edits.  The view is kept.
   void reload() {
-    for (std::size_t i = 0; i < sources_.size(); ++i) {
-      const bool visible = scene.objects[i]->visible;
-      scene.objects[i] = makeObject(sources_[i]);  // parsed fine before, so it will again
-      scene.objects[i]->visible = visible;
+    for (auto& slot : scene.objects) {
+      const auto source = std::find_if(sources_.begin(), sources_.end(),
+                                       [&](const Source& s) { return s.object.lock() == slot; });
+      if (source == sources_.end()) continue;  // not loaded from a file (added by a script)
+      const bool visible = slot->visible;
+      slot = makeObject(source->file);  // parsed fine before, so it will again
+      slot->visible = visible;
+      source->object = slot;
     }
     editor.clear();
-  }
-
-  void remove(std::size_t index) {
-    scene.objects.erase(scene.objects.begin() + std::ptrdiff_t(index));
-    sources_.erase(sources_.begin() + std::ptrdiff_t(index));
   }
 
   // Frame the scene and adapt the slicing density to its size: 20 stripe
@@ -134,7 +149,7 @@ private:
   }
 
   void openDialog(bool replace) {
-    af::platform::openFile(kFileTypes, [this, replace](af::File file) { load(std::move(file), replace); });
+    af::platform::openFile(kFileTypes, [this, replace](af::File file) { open(std::move(file), replace); });
   }
 
   // --- Hooks ----------------------------------------------------------------------
@@ -142,14 +157,17 @@ private:
   void setup() override {
     // Files named in the URL (?file=...) or on the command line arrive through
     // onFile(); without any, start with a sample.
-    if (af::platform::startupFiles().empty()) loadSample(kSamples[0], true);
+    startupFiles_ = af::platform::startupFiles().size();
+    if (startupFiles_ == 0) loadSample(kSamples[0], true);
   }
 
   // A dropped file replaces the scene, like File > Open.  Several files given
-  // at start-up are shown together.
+  // at start-up are shown together.  Throws if the file cannot be read; the
+  // framework shows the message (or returns it to a script).
   void onFile(af::File file) override {
-    const bool startingUp = frameCount() == 0;
-    load(std::move(file), !startingUp || scene.objects.empty());
+    const bool startingUp = startupFiles_ > 0;
+    if (startingUp) --startupFiles_;
+    load(std::move(file), !startingUp);
   }
 
   void onKey(ImGuiKey key) override {
@@ -221,7 +239,9 @@ private:
       }
       ImGui::Separator();
       if (ImGui::MenuItem("Reload", "R")) reload();
-      if (ImGui::MenuItem("Save picture")) af::platform::saveFile("simple3d.png", screenshot());
+      // The picture is taken when this frame is complete.
+      if (ImGui::MenuItem("Save picture"))
+        capture([](std::string png) { af::platform::saveFile("simple3d.png", png); });
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -302,7 +322,7 @@ private:
       ImGui::Checkbox(object.name.c_str(), &object.visible);
       ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight());
       if (ImGui::SmallButton("x")) {
-        remove(i);
+        scene.objects.erase(scene.objects.begin() + std::ptrdiff_t(i));
         ImGui::PopID();
         break;  // the list changed; continue next frame
       }
@@ -316,11 +336,11 @@ private:
     ImGui::SeparatorText("Editing");
     ImGui::Checkbox("Tap selects", &editor.clickSelects);
     ImGui::SetItemTooltip("Select and drag with a plain click or tap, without holding Shift");
-    if (const auto object = editor.selectedObject()) {
+    const auto object = editor.selectedObject();
+    if (auto position = editor.selectedPosition(style); object && position) {
       ImGui::Text("%s, point %zu", object->name.c_str(), editor.selectedHandle());
-      af::Vec3 p = object->handles(style)[editor.selectedHandle()];
-      if (ImGui::InputScalarN("Position", ImGuiDataType_Double, p.data(), 3, nullptr, nullptr, "%.5g"))
-        object->moveHandle(editor.selectedHandle(), p);
+      if (ImGui::InputScalarN("Position", ImGuiDataType_Double, position->data(), 3, nullptr, nullptr, "%.5g"))
+        object->moveHandle(editor.selectedHandle(), *position);
     } else {
       ImGui::TextDisabled("Shift-click a vertex or control point.");
     }

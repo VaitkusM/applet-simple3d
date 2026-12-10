@@ -53,6 +53,10 @@ be scripted from JavaScript, Python and Julia; see the framework's
 ## Differences from geo-framework
 
 - Gauss curvature map, OFF files, several ways to load files, touch editing.
+- With a point selected, Shift-clicking another point selects that one
+  directly (the original needs a click on empty space first).
+- `=`, `-` and `8` on the main keyboard act like keypad `+`, `-` and `*`, for
+  keyboards without a keypad.
 - Isophotes are computed in the shader (identical rings, 4° wide) instead of
   being read from a texture.
 - *Reload* restores the models from the file contents read when they were
