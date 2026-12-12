@@ -26,6 +26,7 @@ constexpr const char* kSamples[] = {"blob.obj", "torus.obj", "bump.bzr", "saddle
 constexpr const char* kHelp =
     "Mouse\n"
     "  drag: rotate   right-drag: pan   wheel or middle-drag: zoom\n"
+    "  double-click a slider to type its value\n"
     "\n"
     "Keys\n"
     "  P  plain shading\n"
@@ -376,7 +377,8 @@ private:
       }
       if (style.rangeMode == af::RangeMode::Robust) {
         static constexpr double kMin = 0.001, kMax = 0.5;
-        ImGui::SliderScalar("Cutoff ratio", ImGuiDataType_Double, &style.cutoff, &kMin, &kMax, "%.3f");
+        ImGui::SliderScalar("Cutoff ratio", ImGuiDataType_Double, &style.cutoff, &kMin, &kMax, "%.3f",
+                            ImGuiSliderFlags_AlwaysClamp);
         ImGui::SetItemTooltip("Fraction of the most extreme values ignored at each end");
       }
     } else if (style.shading == af::Shading::Slicing) {
