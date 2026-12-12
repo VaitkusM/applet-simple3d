@@ -3,12 +3,14 @@
 // A browser port of Peter Salvi's geo-framework
 // (https://github.com/salvipeter/geo-framework) with the same features and key
 // bindings, built on applet-framework.  Everything specific to this applet is
-// in this one file: loading files, the menus and the sidebar, and the
-// keyboard shortcuts.  Rendering, curvature, picking and dragging come from
+// in this one file: loading files, the menus and the sidebar, the keyboard
+// shortcuts, and one script command (the recent files).  Rendering, curvature, picking and dragging come from
 // the framework.
 #include <af/af.hh>
 
 #include <algorithm>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,7 +48,9 @@ constexpr const char* kHelp =
     "\n"
     "Files\n"
     "  Meshes: OBJ, PLY, STL, OFF. Bezier surfaces: BZR (degrees n m, then "
-    "(n+1)(m+1) control points). Files can also be dropped onto the viewer.";
+    "(n+1)(m+1) control points). Files can also be dropped onto the viewer. "
+    "File > Recent lists the files opened lately, also in earlier sessions; "
+    "they are kept on this computer only.";
 
 }  // namespace
 
@@ -89,9 +93,14 @@ private:
     return mesh;
   }
 
+  // The files opened lately, also in earlier sessions: File > Recent.
+  af::RecentFiles recent_;
+
   // Add a model to the scene; with `replace`, remove everything else first.
   // Throws af::Error, changing nothing, if the file cannot be read.
-  void load(af::File file, bool replace) {
+  // `sample`: it is the bundled sample of that name; `remember`: it goes to
+  // the top of the recent files.
+  void load(af::File file, bool replace, bool sample = false, bool remember = true) {
     std::shared_ptr<af::Object> object;
     try {
       object = makeObject(file);
@@ -100,6 +109,7 @@ private:
     }
     if (replace) scene.clear();
     status("Loaded " + file.name);
+    if (remember) recent_.add(file, sample);
     scene.objects.push_back(object);
     // Forget the files of objects that are gone, remember this one.
     std::erase_if(sources_, [](const Source& s) { return s.object.expired(); });
@@ -108,17 +118,23 @@ private:
   }
 
   // load() for the interface: a failure is shown instead of thrown.
-  void open(af::File file, bool replace) {
+  void open(af::File file, bool replace, bool sample = false, bool remember = true) {
     try {
-      load(std::move(file), replace);
+      load(std::move(file), replace, sample, remember);
     } catch (const af::Error& e) {
       status(e.what());
     }
   }
 
-  void loadSample(const char* name, bool replace) {
-    if (auto file = af::platform::readData(AF_DATA_DIR, name)) open(std::move(*file), replace);
-    else status(std::string("Missing sample ") + name);
+  void loadSample(const std::string& name, bool replace, bool remember = true) {
+    if (auto file = af::platform::readData(AF_DATA_DIR, name)) open(std::move(*file), replace, true, remember);
+    else status("Missing sample " + name);
+  }
+
+  // One of the recent files, again: it replaces the scene, like File > Open.
+  void openRecent(const af::RecentFiles::Entry& entry) {
+    if (entry.sample) loadSample(entry.name, true);
+    else open(af::File{entry.name, entry.data}, true);
   }
 
   // Restore every model from its file, discarding edits.  The view is kept.
@@ -167,7 +183,38 @@ private:
     // Files named in the URL (?file=...) or on the command line arrive through
     // onFile(); without any, start with a sample.
     for (const std::string& location : af::platform::startupFiles()) startupFiles_.push_back(nameOf(location));
-    if (startupFiles_.empty()) loadSample(kSamples[0], true);
+    recent_.restore();
+    // (The sample everybody starts with is not news for the recent files.)
+    if (startupFiles_.empty()) loadSample(kSamples[0], true, false);
+
+    af::commands().add(
+        "recent",
+        "The recent files (File > Recent), most recent first: returns {files: [{name, sample, bytes}]}. "
+        "{open: index} opens one of them again, replacing the scene; {clear: true} empties the list.",
+        [this](const af::Json& args, const af::Arrays&) {
+          if (args.contains("open")) {
+            const std::int64_t index = args["open"].get<std::int64_t>();
+            if (index < 0 || std::size_t(index) >= recent_.entries().size())
+              throw af::Error("there is no such recent file");
+            const af::RecentFiles::Entry entry = recent_.entries()[std::size_t(index)];  // (opening reorders the list)
+            if (entry.sample) {
+              auto file = af::platform::readData(AF_DATA_DIR, entry.name);
+              if (!file) throw af::Error("Missing sample " + entry.name);
+              load(std::move(*file), true, true);
+            } else {
+              load(af::File{entry.name, entry.data}, true);
+            }
+          } else if (args.value("clear", false)) {
+            recent_.clear();
+          }
+          af::Reply reply;
+          reply.result["files"] = af::Json::array();
+          for (const af::RecentFiles::Entry& entry : recent_.entries())
+            reply.result["files"].push_back(
+                {{"name", entry.name}, {"sample", entry.sample}, {"bytes", entry.data.size()}});
+          requestRedraw();
+          return reply;
+        });
   }
 
   // A dropped file replaces the scene, like File > Open.  Several files given
@@ -254,6 +301,22 @@ private:
         for (const char* sample : kSamples)
           if (ImGui::MenuItem(sample)) loadSample(sample, true);
         ImGui::EndMenu();
+      }
+      // The files opened lately, here and in earlier sessions (af/recent.hh).
+      if (ImGui::BeginMenu("Recent", !recent_.entries().empty())) {
+        std::optional<af::RecentFiles::Entry> chosen;  // opened after the loop: opening reorders the list
+        for (std::size_t i = 0; i < recent_.entries().size(); ++i) {
+          const af::RecentFiles::Entry& entry = recent_.entries()[i];
+          ImGui::PushID(int(i));
+          if (ImGui::MenuItem(entry.name.c_str(), entry.sample ? "sample" : nullptr)) chosen = entry;
+          ImGui::PopID();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Clear this list")) recent_.clear();
+        ImGui::SetItemTooltip("The list, with the files in it, is kept on this computer between sessions:\n"
+                              "in the browser's storage for this page, or in a configuration folder on the desktop.");
+        ImGui::EndMenu();
+        if (chosen) openRecent(*chosen);
       }
       ImGui::Separator();
       if (ImGui::MenuItem("Reload", "R")) reload();

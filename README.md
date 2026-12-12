@@ -11,7 +11,11 @@ same keys — built on [applet-framework](https://github.com/VaitkusM/applet-fra
 
 - Meshes in OBJ, PLY, STL and OFF format; Bézier surfaces in `.bzr` format.
   Open a file (it replaces the scene), import one (it is added), or drop files
-  onto the page.
+  onto the page. *File > Recent* lists the last eight files, also those of
+  earlier sessions: the list is kept on your computer, with the files'
+  contents (a page cannot be given a path to reopen), in the browser's
+  storage for this page — files above 512 kB for the session only — and
+  *Clear this list* empties it. (From scripts: the command `recent`.)
 - Shading: plain, mean curvature, Gauss curvature, slicing, isophotes,
   environment map; solid and wireframe display; control nets.
 - Curvature range: automatic (symmetric, ignoring a cutoff ratio of extreme
