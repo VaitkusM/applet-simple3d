@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -65,9 +66,17 @@ private:
   };
   std::vector<Source> sources_;
 
-  // Files named at start-up that have not arrived yet (they are fetched
-  // asynchronously in the browser).
-  std::size_t startupFiles_ = 0;
+  // The files named at start-up that have not arrived yet (they are fetched
+  // asynchronously in the browser), by the names they arrive under.
+  std::vector<std::string> startupFiles_;
+
+  // The name a file at `location` (a path or URL) is delivered under: what
+  // follows the last slash, without query or fragment (af::File::name).
+  static std::string nameOf(std::string_view location) {
+    location = location.substr(0, location.find_first_of("?#"));
+    const auto slash = location.find_last_of("/\\");
+    return std::string(slash == std::string_view::npos ? location : location.substr(slash + 1));
+  }
 
   // Create the scene object for a file.  Throws af::Error if it cannot be read.
   static std::shared_ptr<af::Object> makeObject(const af::File& file) {
@@ -157,24 +166,29 @@ private:
   void setup() override {
     // Files named in the URL (?file=...) or on the command line arrive through
     // onFile(); without any, start with a sample.
-    startupFiles_ = af::platform::startupFiles().size();
-    if (startupFiles_ == 0) loadSample(kSamples[0], true);
+    for (const std::string& location : af::platform::startupFiles()) startupFiles_.push_back(nameOf(location));
+    if (startupFiles_.empty()) loadSample(kSamples[0], true);
   }
 
   // A dropped file replaces the scene, like File > Open.  Several files given
   // at start-up are shown together.  Throws if the file cannot be read; the
   // framework shows the message (or returns it to a script).
   void onFile(af::File file) override {
-    const bool startingUp = startupFiles_ > 0;
-    if (startingUp) --startupFiles_;
+    // One of those is recognized by its name — not by counting arrivals: a
+    // start-up file that fails to load never arrives.
+    const auto expected = std::find(startupFiles_.begin(), startupFiles_.end(), file.name);
+    const bool startingUp = expected != startupFiles_.end();
+    if (startingUp) startupFiles_.erase(expected);
     load(std::move(file), !startingUp);
   }
 
   void onKey(ImGuiKey key) override {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyCtrl || io.KeySuper) {
-      if (key == ImGuiKey_O) openDialog(true);
-      if (key == ImGuiKey_I) openDialog(false);
+      if (key == ImGuiKey_O || key == ImGuiKey_I) {
+        if (af::platform::hasFileDialog()) openDialog(key == ImGuiKey_O);
+        else status("No file dialog here: drop a file onto the window");
+      }
       return;
     }
     if (io.KeyAlt) return;
