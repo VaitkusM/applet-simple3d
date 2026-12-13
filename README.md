@@ -56,6 +56,9 @@ Load models by URL with `?file=`, and hide the sidebar with `&embed`:
 The server of the model must allow cross-origin requests. The applet can also
 be scripted from JavaScript, Python and Julia; see the framework's
 [scripting guide](https://github.com/VaitkusM/applet-framework/blob/main/docs/scripting.md).
+To try it, add `?python` to the applet's address: `app.help()` there says how
+a command is called and lists them, `app.help("mesh.set")` describes one with
+its arguments and an example.
 
 ## Differences from geo-framework
 

@@ -51,7 +51,14 @@ constexpr const char* kHelp =
     "  Meshes: OBJ, PLY, STL, OFF. Bezier surfaces: BZR (degrees n m, then "
     "(n+1)(m+1) control points). Files can also be dropped onto the viewer. "
     "File > Recent lists the files opened lately, also in earlier sessions; "
-    "they are kept on this computer only.";
+    "they are kept on this computer only.\n"
+    "\n"
+    "Scripting\n"
+    "  Everything here can also be done by commands, from Python, Julia or "
+    "JavaScript. In the browser, add ?python to the address of the page for a "
+    "Python console in which app is this applet; app.help() says how a command "
+    "is called and lists them, app.help(\"mesh.set\") describes one with its "
+    "arguments and an example.";
 
 }  // namespace
 
@@ -190,8 +197,13 @@ private:
 
     af::commands().add(
         "recent",
-        "The recent files (File > Recent), most recent first: returns {files: [{name, sample, bytes}]}. "
-        "{open: index} opens one of them again, replacing the scene; {clear: true} empties the list.",
+        R"(Get the recent files (File > Recent). Optionally open one, or empty the list.
+Arguments:
+  open: integer, optional - open that file of the list again, counted from 0, replacing the scene
+  clear: true or false, optional - empty the list
+Returns:
+  files: a list, most recent first, with for each file its name, sample (true for a bundled sample) and bytes (its size)
+Example: {"open": 0})",
         [this](const af::Json& args, const af::Arrays&) {
           if (args.contains("open")) {
             const std::int64_t index = args["open"].get<std::int64_t>();
