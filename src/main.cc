@@ -197,9 +197,10 @@ private:
 
     af::commands().add(
         "recent",
-        R"(Get the recent files (File > Recent). Optionally open one, or empty the list.
+        R"(Get the recent files (File > Recent; twenty at most). Optionally open one, take one off the list, or empty the list.
 Arguments:
   open: integer, optional - open that file of the list again, counted from 0, replacing the scene
+  remove: integer, optional - take that file off the list, counted from 0
   clear: true or false, optional - empty the list
 Returns:
   files: a list, most recent first, with for each file its name, sample (true for a bundled sample) and bytes (its size)
@@ -217,6 +218,11 @@ Example: {"open": 0})",
             } else {
               load(af::File{entry.name, entry.data}, true);
             }
+          } else if (args.contains("remove")) {
+            const std::int64_t index = args["remove"].get<std::int64_t>();
+            if (index < 0 || std::size_t(index) >= recent_.entries().size())
+              throw af::Error("there is no such recent file");
+            recent_.remove(std::size_t(index));
           } else if (args.value("clear", false)) {
             recent_.clear();
           }
@@ -318,12 +324,18 @@ Example: {"open": 0})",
       // The files opened lately, here and in earlier sessions (af/recent.hh).
       if (ImGui::BeginMenu("Recent", !recent_.entries().empty())) {
         std::optional<af::RecentFiles::Entry> chosen;  // opened after the loop: opening reorders the list
+        std::optional<std::size_t> removed;            // likewise
         for (std::size_t i = 0; i < recent_.entries().size(); ++i) {
           const af::RecentFiles::Entry& entry = recent_.entries()[i];
           ImGui::PushID(int(i));
+          // (A button does not close the menu: several can be removed in a row.)
+          if (ImGui::SmallButton("x")) removed = i;
+          ImGui::SetItemTooltip("Remove from this list");
+          ImGui::SameLine();
           if (ImGui::MenuItem(entry.name.c_str(), entry.sample ? "sample" : nullptr)) chosen = entry;
           ImGui::PopID();
         }
+        if (removed) recent_.remove(*removed);
         ImGui::Separator();
         if (ImGui::MenuItem("Clear this list")) recent_.clear();
         ImGui::SetItemTooltip("The list, with the files in it, is kept on this computer between sessions:\n"
